@@ -757,7 +757,7 @@ func _spawn_dmg_number(pos: Vector2, amount: int, crit: bool) -> void:
 	var node: Label
 	if _free_dmg.is_empty():
 		node = Label.new()
-		node.add_theme_font_override("font", load("res://assets/fonts/NotoSansTC.ttf"))
+		node.add_theme_font_override("font", GameFont.load_font())
 		node.z_index = 70
 		add_child(node)
 	else:

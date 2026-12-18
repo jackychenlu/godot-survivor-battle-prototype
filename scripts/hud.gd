@@ -36,7 +36,7 @@ const BOSS_BAR_W := 520.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	_font = load("res://assets/fonts/NotoSansTC.ttf")
+	_font = GameFont.load_font()
 	_build_top_bars()
 	_build_labels()
 	_build_pressure_controls()
