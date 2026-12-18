@@ -16,7 +16,7 @@ var elite := false
 var boss := false
 var alive := true
 var knockback := Vector2.ZERO
-var flash := 0.0 # white hit-flash timer (PROTO: web version does not flash)
+var flash := 0.0 # white hit-flash timer
 var wobble_phase := 0.0
 var touch_cd := 0.0
 

@@ -6,7 +6,7 @@ config_version=5
 [application]
 
 config/name="Survivor Battle Godot Prototype"
-config/description="Internal prototype to validate feel, performance and effects headroom vs the JS+PixiJS web version. Not for distribution."
+config/description="Godot survivor battle prototype for feel and performance testing."
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"

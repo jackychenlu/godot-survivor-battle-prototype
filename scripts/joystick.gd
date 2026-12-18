@@ -1,7 +1,7 @@
 class_name Joystick
 extends Control
 ## Floating touch joystick: touch anywhere (below the top HUD) and drag.
-## Mirrors the web version's mobile mode (drag anywhere = stick).
+## Drag anywhere = virtual stick.
 
 var vector := Vector2.ZERO
 var input_enabled := true
