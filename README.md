@@ -36,4 +36,4 @@
 - `scripts/game_font.gd` 內嵌的字型是 Noto Sans TC 的子集，採 [SIL Open Font License 1.1](licenses/NotoSansTC-OFL.txt)。
 - 網頁版包含 Godot 引擎，採 [MIT](licenses/Godot-LICENSE.txt)；引擎用到的其他元件列在 [Godot-COPYRIGHT.txt](licenses/Godot-COPYRIGHT.txt)。
 
-這些聲明也隨網頁版一起發布，在[這裡](https://jackychenlu.github.io/godot-survivor-battle-prototype/licenses/README.txt)。
+部署流程會把這些聲明放進網頁版的 `licenses/`。
