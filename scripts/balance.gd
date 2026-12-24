@@ -62,6 +62,10 @@ const MELEE := {"dmg": 22.0, "cd": 1.15, "reach": 95.0, "arc_deg": 115.0, "knock
 const PROJECTILE := {"dmg": 24.0, "cd": 1.35, "speed": 480.0, "pierce": 3, "count": 1}
 const NOVA := {"dmg": 20.0, "cd": 3.0, "radius": 155.0, "knock": 280.0}
 const METEOR := {"dmg": 46.0, "cd": 2.6, "radius": 115.0, "telegraph": 0.45}
+# Unlocked by cards. Level 1 has `count` blades / hits `targets` enemies; every
+# further level adds one.
+const BLADES := {"dmg": 15.0, "count": 2, "orbit": 92.0, "size": 17.0, "turn": 3.4, "rehit": 0.5, "knock": 70.0}
+const CHAIN := {"dmg": 30.0, "cd": 1.9, "targets": 4, "range": 430.0, "jump": 200.0, "falloff": 0.9, "knock": 40.0}
 
 const ARENA := Rect2(-1600, -1200, 3200, 2400)
 const MAX_ENEMIES := 1200

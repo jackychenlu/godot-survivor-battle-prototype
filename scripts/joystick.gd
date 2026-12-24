@@ -5,6 +5,8 @@ extends Control
 
 var vector := Vector2.ZERO
 var input_enabled := true
+## Screen areas (buttons) where a touch must not start the stick.
+var blocked: Array[Control] = []
 var _touch_id := -1
 var _base := Vector2.ZERO
 var _knob := Vector2.ZERO
@@ -21,7 +23,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
-		if t.pressed and _touch_id == -1 and t.position.y > 96.0:
+		if t.pressed and _touch_id == -1 and _is_free(t.position):
 			_touch_id = t.index
 			_base = t.position
 			_knob = t.position
@@ -38,6 +40,14 @@ func _input(event: InputEvent) -> void:
 			_knob = _base + offset
 			vector = offset / RADIUS if offset.length() > DEADZONE else Vector2.ZERO
 			queue_redraw()
+
+func _is_free(pos: Vector2) -> bool:
+	if pos.y <= 96.0:
+		return false
+	for c in blocked:
+		if c.get_global_rect().grow(6.0).has_point(pos):
+			return false
+	return true
 
 func _reset() -> void:
 	_touch_id = -1

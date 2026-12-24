@@ -1,12 +1,14 @@
 class_name FxLayer
 extends Node2D
-## Transient vector effects: melee slash arcs, nova/meteor rings, telegraphs.
+## Transient vector effects: melee slash arcs, nova/meteor rings, telegraphs,
+## chain lightning.
 ## Kept in one node with one _draw so effect count does not add draw calls
 ## per effect beyond this layer.
 
 var _slashes: Array = [] # {pos, dir_angle, reach, arc, t, ttl, color}
 var _rings: Array = [] # {pos, radius, t, ttl, color, width}
 var _telegraphs: Array = [] # {pos, radius, t, ttl}
+var _bolts: Array = [] # {points, t, ttl, color}
 
 func slash(pos: Vector2, dir: Vector2, reach: float, arc_deg: float, color: Color) -> void:
 	_slashes.append({
@@ -20,16 +22,31 @@ func ring(pos: Vector2, radius: float, color: Color, ttl: float = 0.32, width: f
 func telegraph(pos: Vector2, radius: float, ttl: float) -> void:
 	_telegraphs.append({"pos": pos, "radius": radius, "t": 0.0, "ttl": ttl})
 
+## Lightning through `points`, with a few kinks between each pair.
+func bolt(points: PackedVector2Array, color: Color, ttl: float = 0.2) -> void:
+	if points.size() < 2:
+		return
+	var path := PackedVector2Array([points[0]])
+	for i in range(1, points.size()):
+		var from := points[i - 1]
+		var to := points[i]
+		var side := (to - from).normalized().orthogonal()
+		for k in range(1, 5):
+			path.append(from.lerp(to, k / 5.0) + side * randf_range(-11.0, 11.0))
+		path.append(to)
+	_bolts.append({"points": path, "t": 0.0, "ttl": ttl, "color": color})
+
 func clear_all() -> void:
 	_slashes.clear()
 	_rings.clear()
 	_telegraphs.clear()
+	_bolts.clear()
 	queue_redraw()
 
 func _process(delta: float) -> void:
-	if _slashes.is_empty() and _rings.is_empty() and _telegraphs.is_empty():
+	if _slashes.is_empty() and _rings.is_empty() and _telegraphs.is_empty() and _bolts.is_empty():
 		return
-	for list in [_slashes, _rings, _telegraphs]:
+	for list in [_slashes, _rings, _telegraphs, _bolts]:
 		for i in range(list.size() - 1, -1, -1):
 			list[i]["t"] = float(list[i]["t"]) + delta
 			if float(list[i]["t"]) >= float(list[i]["ttl"]):
@@ -71,3 +88,8 @@ func _draw() -> void:
 		draw_arc(r["pos"], radius, 0, TAU, 56, Color(col, (1.0 - frac) * 0.85),
 			float(r["width"]) * (1.0 - frac * 0.6))
 		draw_circle(r["pos"], radius, Color(col, (1.0 - frac) * 0.10))
+	for b in _bolts:
+		var fade: float = 1.0 - float(b["t"]) / float(b["ttl"])
+		draw_polyline(b["points"], Color(b["color"], fade * 0.35), 11.0)
+		draw_polyline(b["points"], Color(b["color"], fade * 0.9), 4.5)
+		draw_polyline(b["points"], Color(1, 1, 1, fade), 1.8)

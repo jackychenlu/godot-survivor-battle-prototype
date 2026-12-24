@@ -9,6 +9,7 @@ signal resume_requested
 signal pressure_changed(multiplier: float)
 signal stress_requested
 signal mute_toggled
+signal pause_requested
 
 var joystick: Joystick
 var _font: Font
@@ -28,8 +29,11 @@ var _overlay_sub: Label
 var _card_row: HBoxContainer
 var _card_buttons: Array[Button] = []
 var _overlay_button: Button
+var _overlay_restart: Button
+var _overlay_details: Label
 var _pressure_label: Label
 var _mute_button: Button
+var _button_row: HBoxContainer
 
 const HP_BAR_W := 300.0
 const BOSS_BAR_W := 520.0
@@ -44,6 +48,7 @@ func _ready() -> void:
 	joystick = Joystick.new()
 	add_child(joystick)
 	move_child(joystick, 0)
+	joystick.blocked = [_button_row]
 
 func _label(text: String, size_px: int, color: Color = Color.WHITE) -> Label:
 	var l := Label.new()
@@ -159,8 +164,8 @@ func _small_button(text: String) -> Button:
 func _build_pressure_controls() -> void:
 	var row := HBoxContainer.new()
 	row.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	row.position = Vector2(-452, 84)
-	row.size = Vector2(440, 40)
+	row.position = Vector2(-532, 84)
+	row.size = Vector2(520, 40)
 	row.alignment = BoxContainer.ALIGNMENT_END
 	row.add_theme_constant_override("separation", 6)
 	add_child(row)
@@ -178,6 +183,15 @@ func _build_pressure_controls() -> void:
 	_mute_button.custom_minimum_size = Vector2(76, 36)
 	_mute_button.pressed.connect(func() -> void: mute_toggled.emit())
 	row.add_child(_mute_button)
+	# touch players have no Esc key
+	var pause := _small_button("暫停")
+	pause.pressed.connect(func() -> void: pause_requested.emit())
+	row.add_child(pause)
+	_button_row = row
+	# otherwise a clicked button keeps the focus and Space presses it again
+	for c in row.get_children():
+		if c is Button:
+			(c as Button).focus_mode = Control.FOCUS_NONE
 
 func _build_overlay() -> void:
 	_overlay = ColorRect.new()
@@ -222,11 +236,21 @@ func _build_overlay() -> void:
 		b.pressed.connect(func() -> void: card_chosen.emit(i))
 		_card_row.add_child(b)
 		_card_buttons.append(b)
+	_overlay_details = _label("", 17, Color(0.85, 0.95, 0.85))
+	_overlay_details.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_overlay_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_overlay_details.custom_minimum_size = Vector2(760, 0)
+	vbox.add_child(_overlay_details)
 	_overlay_button = _small_button("重新開始")
 	_overlay_button.custom_minimum_size = Vector2(220, 52)
 	_overlay_button.add_theme_font_size_override("font_size", 22)
 	_overlay_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	vbox.add_child(_overlay_button)
+	_overlay_restart = _small_button("重新開始（R）")
+	_overlay_restart.custom_minimum_size = Vector2(220, 44)
+	_overlay_restart.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_overlay_restart.pressed.connect(func() -> void: restart_requested.emit())
+	vbox.add_child(_overlay_restart)
 
 func set_pressure_label(mul: float) -> void:
 	_pressure_label.text = "怪量 x%d" % int(mul)
@@ -261,31 +285,43 @@ func show_cards(title: String, cards: Array) -> void:
 	_overlay_sub.text = "選一個強化（點按或按 1／2／3）"
 	_card_row.visible = true
 	_overlay_button.visible = false
+	_overlay_restart.visible = false
+	_overlay_details.visible = false
 	for i in range(3):
-		_card_buttons[i].text = "%s\n\n%s" % [cards[i]["name"], cards[i]["desc"]]
+		var owned := int(cards[i].get("owned", 0))
+		var rank := "新" if owned == 0 else "已選 %d 次" % owned
+		_card_buttons[i].text = "%s\n%s\n\n%s" % [cards[i]["name"], rank, cards[i]["desc"]]
 	joystick.input_enabled = false
 
-func show_end(title: String, sub: String) -> void:
+func show_end(title: String, sub: String, details: String) -> void:
 	_overlay.visible = true
 	_overlay_title.text = title
 	_overlay_sub.text = sub
 	_card_row.visible = false
 	_overlay_button.visible = true
 	_overlay_button.text = "重新開始（R）"
+	_overlay_restart.visible = false
+	_set_details(details)
 	_disconnect_overlay_button()
 	_overlay_button.pressed.connect(func() -> void: restart_requested.emit())
 	joystick.input_enabled = false
 
-func show_pause() -> void:
+func show_pause(sub: String, details: String) -> void:
 	_overlay.visible = true
 	_overlay_title.text = "暫停"
-	_overlay_sub.text = "Godot 戰鬥 prototype：驗證手感／效能／效果上限"
+	_overlay_sub.text = sub
 	_card_row.visible = false
 	_overlay_button.visible = true
 	_overlay_button.text = "繼續（Esc）"
+	_overlay_restart.visible = true
+	_set_details(details)
 	_disconnect_overlay_button()
 	_overlay_button.pressed.connect(func() -> void: resume_requested.emit())
 	joystick.input_enabled = false
+
+func _set_details(text: String) -> void:
+	_overlay_details.text = text
+	_overlay_details.visible = text != ""
 
 func hide_overlay() -> void:
 	_overlay.visible = false

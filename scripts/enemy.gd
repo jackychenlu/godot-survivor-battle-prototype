@@ -19,6 +19,7 @@ var knockback := Vector2.ZERO
 var flash := 0.0 # white hit-flash timer
 var wobble_phase := 0.0
 var touch_cd := 0.0
+var blade_cd := 0.0 # time until the orbiting blades can hit this one again
 
 func setup(def: Dictionary, hp_mul: float, is_elite: bool, is_boss: bool) -> void:
 	var t: Dictionary = Balance.MOB_TIER[int(def["tier"])]
@@ -48,6 +49,7 @@ func setup(def: Dictionary, hp_mul: float, is_elite: bool, is_boss: bool) -> voi
 	knockback = Vector2.ZERO
 	flash = 0.0
 	touch_cd = 0.0
+	blade_cd = 0.0
 	wobble_phase = randf() * TAU
 	queue_redraw()
 

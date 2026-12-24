@@ -23,6 +23,7 @@ func _ready() -> void:
 	_streams["hurt"] = _tone(300.0, 140.0, 0.14, 0.55, false)
 	_streams["pickup"] = _tone(990.0, 1560.0, 0.07, 0.26, false)
 	_streams["levelup"] = _arpeggio([660.0, 880.0, 1320.0], 0.09, 0.4)
+	_streams["zap"] = _tone(1900.0, 260.0, 0.12, 0.3, true)
 	_streams["crit"] = _tone(1500.0, 700.0, 0.08, 0.45, true)
 	_streams["die"] = _tone(520.0, 60.0, 0.7, 0.6, false)
 
