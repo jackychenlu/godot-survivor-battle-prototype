@@ -10,6 +10,8 @@ const ProjectileScript := preload("res://scripts/projectile.gd")
 const FxLayerScript := preload("res://scripts/fx_layer.gd")
 const SfxScript := preload("res://scripts/sfx.gd")
 const HudScript := preload("res://scripts/hud.gd")
+const BladeRingScript := preload("res://scripts/blade_ring.gd")
+const RecordsScript := preload("res://scripts/records.gd")
 
 static var saved_pressure := 2.0
 static var saved_muted := false
@@ -23,6 +25,8 @@ var camera: Camera2D
 var fx: FxLayer
 var sfx: Sfx
 var hud: Hud
+var blades: BladeRing
+var records: Records
 
 # player stats (base from Balance, modified by cards)
 var hp := Balance.PLAYER_HP
@@ -39,6 +43,8 @@ var projectile_count := Balance.PROJECTILE["count"]
 var melee_reach := Balance.MELEE["reach"]
 var nova_radius := Balance.NOVA["radius"]
 var meteor_level := 0
+var blade_level := 0
+var chain_level := 0
 var invuln := 0.0
 
 var level := 1
@@ -55,11 +61,16 @@ var _melee_t := 0.4
 var _projectile_t := 0.8
 var _nova_t := 1.6
 var _meteor_t := 1.0
+var _chain_t := 0.6
 var _meteors: Array = [] # {pos, t}
 var _shake := 0.0
 var _hitstop_until := 0.0
 var _hud_t := 0.0
 var _current_cards: Array = []
+var card_counts: Dictionary = {} # card id -> times picked
+var damage_by: Dictionary = {} # skill name -> damage dealt
+var _run_pressure := 2.0 # lowest multiplier used this run; records go under it
+var _stress_used := false # spawning a crowd by hand keeps the run out of the records
 
 var enemies: Array = []
 var _free_enemies: Array = []
@@ -94,6 +105,8 @@ const CARDS := [
 	{"id": "crit", "name": "弱點洞察", "desc": "爆擊率 +10%（爆擊 1.8 倍）"},
 	{"id": "regen", "name": "再生", "desc": "每秒回復 0.8 HP"},
 	{"id": "meteor", "name": "隕石術", "desc": "解鎖／強化：定期隕石轟擊怪群"},
+	{"id": "blade", "name": "環身劍", "desc": "解鎖／強化：環繞身邊的劍 +1"},
+	{"id": "chain", "name": "連鎖電擊", "desc": "解鎖／強化：電擊多打 1 隻"},
 	{"id": "heal", "name": "治癒之光", "desc": "立即回復 45% HP"},
 ]
 
@@ -101,6 +114,8 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	randomize()
 	spawn_pressure = saved_pressure
+	_run_pressure = saved_pressure
+	records = RecordsScript.new()
 	_parse_test_args()
 	_build_scene()
 	hud.set_pressure_label(spawn_pressure)
@@ -141,6 +156,8 @@ func _build_scene() -> void:
 	player = PlayerScript.new()
 	player.z_index = 5
 	world.add_child(player)
+	blades = BladeRingScript.new()
+	player.add_child(blades)
 	camera = Camera2D.new()
 	camera.position_smoothing_enabled = true
 	camera.position_smoothing_speed = 7.0
@@ -184,6 +201,7 @@ func _build_scene() -> void:
 	hud.pressure_changed.connect(_on_pressure_changed)
 	hud.stress_requested.connect(func() -> void: _stress_spawn(250))
 	hud.mute_toggled.connect(_on_mute_toggled)
+	hud.pause_requested.connect(_pause)
 
 # ------------------------------------------------------------------ main loop
 
@@ -225,9 +243,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var k := (event as InputEventKey).keycode
 		if k == KEY_ESCAPE:
 			if state == State.PLAYING:
-				state = State.PAUSED
-				get_tree().paused = true
-				hud.show_pause()
+				_pause()
 			elif state == State.PAUSED:
 				_resume()
 		elif state == State.LEVELUP and k in [KEY_1, KEY_2, KEY_3]:
@@ -236,6 +252,19 @@ func _unhandled_input(event: InputEvent) -> void:
 			_stress_spawn(250)
 		elif k == KEY_M:
 			_on_mute_toggled()
+
+func _notification(what: int) -> void:
+	# switching to another app or browser tab must not cost the run
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		if hud != null and not _auto_move:
+			_pause()
+
+func _pause() -> void:
+	if state != State.PLAYING:
+		return
+	state = State.PAUSED
+	get_tree().paused = true
+	hud.show_pause(_best_text(), _build_text())
 
 func _resume() -> void:
 	if state != State.PAUSED:
@@ -254,6 +283,7 @@ func _restart() -> void:
 func _on_pressure_changed(mul: float) -> void:
 	spawn_pressure = mul
 	saved_pressure = mul
+	_run_pressure = minf(_run_pressure, mul)
 	hud.set_pressure_label(mul)
 
 func _on_mute_toggled() -> void:
@@ -317,16 +347,61 @@ func _die() -> void:
 	await get_tree().create_timer(1.1, true, false, true).timeout
 	Engine.time_scale = 1.0
 	get_tree().paused = true
-	hud.show_end("倒下了", "存活 %s　擊殺 %d　等級 %d" % [_time_text(), kills, level])
+	hud.show_end("倒下了", _result_text("存活", false), _build_text())
 
 func _win() -> void:
 	state = State.WIN
 	get_tree().paused = true
 	sfx.play("levelup", 0.0)
-	hud.show_end("擊敗魔王！", "用時 %s　擊殺 %d　等級 %d" % [_time_text(), kills, level])
+	hud.show_end("擊敗魔王！", _result_text("用時", true), _build_text())
 
-func _time_text() -> String:
-	return "%02d:%02d" % [int(elapsed) / 60, int(elapsed) % 60]
+func _time_text(seconds: float = elapsed) -> String:
+	return "%02d:%02d" % [int(seconds) / 60, int(seconds) % 60]
+
+## First line: this run. Second line: the records, after storing this run.
+func _result_text(time_word: String, won: bool) -> String:
+	var line := "%s %s　擊殺 %d　等級 %d" % [time_word, _time_text(), kills, level]
+	if _stress_used:
+		return line + "\n用過「壓力+250」，本場不計入"
+	var improved := records.submit(_run_pressure, elapsed, kills, won)
+	return line + "\n" + _best_text(improved)
+
+func _best_text(improved: Array[String] = []) -> String:
+	var best := records.best(_run_pressure)
+	if int(best["kills"]) == 0 and float(best["time"]) <= 0.0:
+		return "怪量 x%d 還沒有成績" % int(_run_pressure)
+	var parts: Array[String] = [
+		"最長存活 " + _time_text(float(best["time"])) + _new_mark("time", improved),
+		"最多擊殺 %d" % int(best["kills"]) + _new_mark("kills", improved),
+	]
+	if float(best["boss_time"]) > 0.0:
+		parts.append("最短擊敗魔王 " + _time_text(float(best["boss_time"])) + _new_mark("boss_time", improved))
+	return "怪量 x%d　" % int(_run_pressure) + "　".join(parts)
+
+func _new_mark(key: String, improved: Array[String]) -> String:
+	return "（新！）" if key in improved else ""
+
+## What was picked this run and which skill did the work.
+func _build_text() -> String:
+	var lines: Array[String] = []
+	var total := 0.0
+	for source in damage_by:
+		total += float(damage_by[source])
+	if total > 0.0:
+		var sources: Array = damage_by.keys()
+		sources.sort_custom(func(a: String, b: String) -> bool: return damage_by[a] > damage_by[b])
+		var shares: Array[String] = []
+		for source in sources:
+			shares.append("%s %d%%" % [source, roundi(float(damage_by[source]) / total * 100.0)])
+		lines.append("傷害：" + "　".join(shares))
+	var picked: Array[String] = []
+	for card in CARDS:
+		var times := int(card_counts.get(card["id"], 0))
+		if times > 0:
+			picked.append(String(card["name"]) + (" x%d" % times if times > 1 else ""))
+	if not picked.is_empty():
+		lines.append("強化：" + "　".join(picked))
+	return "\n".join(lines)
 
 # ------------------------------------------------------------------ spawning
 
@@ -355,6 +430,7 @@ func _update_spawning(dt: float) -> void:
 		sfx.play("boom", 0.0)
 
 func _stress_spawn(count: int) -> void:
+	_stress_used = true
 	for i in range(count):
 		if enemies.size() >= Balance.MAX_ENEMIES:
 			break
@@ -414,6 +490,8 @@ func _update_enemies(dt: float) -> void:
 		e.wobble_phase += dt * 7.0
 		if e.touch_cd > 0.0:
 			e.touch_cd -= dt
+		if e.blade_cd > 0.0:
+			e.blade_cd -= dt
 		var to_player: Vector2 = pp - e.position
 		var dist: float = to_player.length()
 		var dir: Vector2 = to_player / dist if dist > 0.01 else Vector2.RIGHT
@@ -445,19 +523,20 @@ func _update_enemies(dt: float) -> void:
 			_free_enemies.append(enemies[i])
 			enemies.remove_at(i)
 
-func _nearest_enemy(from: Vector2, max_dist: float) -> Enemy:
+func _nearest_enemy(from: Vector2, max_dist: float, skip: Array[Enemy] = []) -> Enemy:
 	var best: Enemy = null
 	var best_d2 := max_dist * max_dist
 	for e in enemies:
 		if not e.alive:
 			continue
 		var d2 := from.distance_squared_to(e.position)
-		if d2 < best_d2:
+		if d2 < best_d2 and not e in skip:
 			best_d2 = d2
 			best = e
 	return best
 
-func _damage_enemy(e: Enemy, base_dmg: float, dir: Vector2, knock: float, can_crit: bool) -> void:
+func _damage_enemy(e: Enemy, base_dmg: float, dir: Vector2, knock: float, can_crit: bool,
+		source: String = "") -> void:
 	if e == null or not e.alive:
 		return
 	var crit := can_crit and randf() < crit_chance
@@ -465,6 +544,9 @@ func _damage_enemy(e: Enemy, base_dmg: float, dir: Vector2, knock: float, can_cr
 	if crit:
 		amount *= 1.8
 	_spawn_dmg_number(e.position + Vector2(randf_range(-8, 8), -e.radius - 6), int(round(amount)), crit)
+	if source != "":
+		# overkill does not count, or one big hit on a small monster skews the shares
+		damage_by[source] = float(damage_by.get(source, 0.0)) + minf(amount, e.hp)
 	var died := e.take_hit(amount, dir, knock)
 	sfx.play("crit" if crit else "hit", 0.05)
 	if crit:
@@ -509,6 +591,13 @@ func _update_skills(dt: float) -> void:
 		if _meteor_t <= 0.0:
 			_meteor_t = Balance.METEOR["cd"] * cd_mul
 			_cast_meteor()
+	if blade_level > 0:
+		_update_blades(dt)
+	if chain_level > 0:
+		_chain_t -= dt
+		if _chain_t <= 0.0:
+			_chain_t = Balance.CHAIN["cd"] * cd_mul
+			_cast_chain()
 	for i in range(_meteors.size() - 1, -1, -1):
 		_meteors[i]["t"] = float(_meteors[i]["t"]) - dt
 		if float(_meteors[i]["t"]) <= 0.0:
@@ -535,7 +624,7 @@ func _cast_melee() -> void:
 		if dist > 42.0 and absf(angle_difference(dir.angle(), to_e.angle())) > half_arc:
 			continue
 		hits += 1
-		_damage_enemy(e, Balance.MELEE["dmg"], to_e.normalized(), Balance.MELEE["knock"], true)
+		_damage_enemy(e, Balance.MELEE["dmg"], to_e.normalized(), Balance.MELEE["knock"], true, "近戰")
 	if hits >= 4:
 		_hitstop(0.03)
 		_add_shake(0.12)
@@ -592,7 +681,7 @@ func _update_projectiles(dt: float) -> void:
 				continue
 			if p.position.distance_squared_to(e.position) < pow(e.radius + 9.0, 2.0):
 				p.hit_ids.append(e.get_instance_id())
-				_damage_enemy(e, p.dmg, p.velocity.normalized(), 90.0, true)
+				_damage_enemy(e, p.dmg, p.velocity.normalized(), 90.0, true, "投射物")
 				_burst(p.position, Color(0.7, 0.9, 1.0), 6)
 				p.pierce -= 1
 				if p.pierce < 0:
@@ -610,7 +699,7 @@ func _cast_nova() -> void:
 		var to_e: Vector2 = e.position - player.position
 		if to_e.length() <= nova_radius + e.radius:
 			hits += 1
-			_damage_enemy(e, Balance.NOVA["dmg"], to_e.normalized(), Balance.NOVA["knock"], true)
+			_damage_enemy(e, Balance.NOVA["dmg"], to_e.normalized(), Balance.NOVA["knock"], true, "衝擊波")
 	if hits >= 6:
 		_add_shake(0.22)
 		_hitstop(0.035)
@@ -647,7 +736,48 @@ func _meteor_blast(pos: Vector2) -> void:
 		var to_e: Vector2 = e.position - pos
 		if to_e.length() <= radius + e.radius:
 			_damage_enemy(e, Balance.METEOR["dmg"] * (1.0 + 0.25 * float(meteor_level - 1)),
-				to_e.normalized(), 220.0, true)
+				to_e.normalized(), 220.0, true, "隕石")
+
+func _update_blades(dt: float) -> void:
+	blades.rotation = fposmod(blades.rotation + Balance.BLADES["turn"] * dt, TAU)
+	var size: float = Balance.BLADES["size"]
+	for e in enemies:
+		if not e.alive or e.blade_cd > 0.0:
+			continue
+		var to_e: Vector2 = e.position - player.position
+		# most monsters are nowhere near the ring; skip them before checking each blade
+		if absf(to_e.length() - blades.orbit) > size + e.radius:
+			continue
+		for i in range(blades.count):
+			if to_e.distance_to(blades.blade_pos(i)) <= size + e.radius:
+				e.blade_cd = Balance.BLADES["rehit"] * cd_mul
+				_damage_enemy(e, Balance.BLADES["dmg"], to_e.normalized(), Balance.BLADES["knock"], true, "環身劍")
+				break
+
+## Hits the nearest monster, then keeps jumping to the closest one not yet hit.
+func _cast_chain() -> void:
+	var points := PackedVector2Array([player.position + Vector2(0, -12)])
+	var hit: Array[Enemy] = []
+	var from := player.position
+	var reach: float = Balance.CHAIN["range"]
+	while hit.size() < int(Balance.CHAIN["targets"]) + chain_level - 1:
+		var next := _nearest_enemy(from, reach, hit)
+		if next == null:
+			break
+		hit.append(next)
+		points.append(next.position)
+		from = next.position
+		reach = Balance.CHAIN["jump"]
+	if hit.is_empty():
+		_chain_t = 0.2 # nothing in reach: look again soon instead of waiting a full cooldown
+		return
+	fx.bolt(points, Color(0.75, 0.65, 1.0))
+	sfx.play("zap", 0.08)
+	var dmg: float = Balance.CHAIN["dmg"]
+	for i in range(hit.size()):
+		_burst(hit[i].position, Color(0.8, 0.7, 1.0), 5)
+		_damage_enemy(hit[i], dmg, (points[i + 1] - points[i]).normalized(), Balance.CHAIN["knock"], true, "電擊")
+		dmg *= float(Balance.CHAIN["falloff"])
 
 # ------------------------------------------------------------------ pickups / xp
 
@@ -703,13 +833,25 @@ func _open_levelup() -> void:
 	get_tree().paused = true
 	sfx.play("levelup", 0.0)
 	fx.ring(player.position, 130.0, Color(0.55, 0.95, 1.0), 0.5, 8.0)
-	var pool := CARDS.duplicate()
-	pool.shuffle()
-	_current_cards = pool.slice(0, 3)
+	_current_cards = _draw_cards()
 	hud.show_cards("升級！Lv %d" % level, _current_cards)
 	if _smoke or _screenshot or _stress_target > 0:
 		# auto-pick so test/demo modes run unattended
 		_on_card_chosen(0)
+
+## Three different cards, leaving out the ones that would do nothing now.
+func _draw_cards() -> Array:
+	var pool: Array = []
+	for card in CARDS:
+		if card["id"] == "heal" and hp >= max_hp:
+			continue
+		if card["id"] == "crit" and crit_chance >= 1.0:
+			continue
+		var c: Dictionary = card.duplicate()
+		c["owned"] = int(card_counts.get(card["id"], 0))
+		pool.append(c)
+	pool.shuffle()
+	return pool.slice(0, 3)
 
 func _on_card_chosen(index: int) -> void:
 	if state != State.LEVELUP or index < 0 or index >= _current_cards.size():
@@ -725,6 +867,7 @@ func _on_card_chosen(index: int) -> void:
 	_update_hud()
 
 func _apply_card(id: String) -> void:
+	card_counts[id] = int(card_counts.get(id, 0)) + 1
 	match id:
 		"dmg": dmg_mul *= 1.15
 		"cd": cd_mul *= 0.90
@@ -741,6 +884,12 @@ func _apply_card(id: String) -> void:
 		"crit": crit_chance += 0.10
 		"regen": regen += 0.8
 		"meteor": meteor_level += 1
+		"blade":
+			blade_level += 1
+			blades.count = int(Balance.BLADES["count"]) + blade_level - 1
+			blades.orbit = Balance.BLADES["orbit"]
+			blades.queue_redraw()
+		"chain": chain_level += 1
 		"heal": hp = minf(max_hp, hp + max_hp * 0.45)
 
 # ------------------------------------------------------------------ feel helpers
@@ -806,7 +955,9 @@ func _hitstop(seconds: float) -> void:
 	_hitstop_until = now + seconds + 0.05
 	Engine.time_scale = 0.06
 	await get_tree().create_timer(seconds, true, false, true).timeout
-	if state == State.PLAYING:
+	# Also when a level-up or pause opened meanwhile: nothing else restores the
+	# speed, and the game would go on in slow motion. _die() runs its own.
+	if state != State.DEAD:
 		Engine.time_scale = 1.0
 
 func _update_hud() -> void:
