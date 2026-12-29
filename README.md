@@ -8,6 +8,8 @@
   <img src="https://img.shields.io/badge/%E6%8E%88%E6%AC%8A-MIT-30363d?style=for-the-badge" alt="授權: MIT">
 </p>
 
+<h3><a href="README.en.md">English</a> | 繁體中文</h3>
+
 用 Godot 做的<b>倖存者類戰鬥原型</b>，拿來測試手感、效能和特效上限。
 
 ![粉紅色兔子在草地上自動攻擊，周圍有上百隻怪物，擊倒後掉出綠色經驗](docs/images/play.gif)
@@ -31,7 +33,7 @@
 
 ![升級時三選一的卡片，寫著名稱、是否選過和效果](docs/images/levelup.png)
 
-圖是在 Linux 上用 Godot 4.7.1 拍的，沒有顯示卡，所以左上角的 FPS 比一般電腦低。
+圖是在 Linux 上用 Godot 4.7.1 拍的，沒有顯示卡，所以右上角的 FPS 比一般電腦低。
 
 ## 操作 🎮
 
@@ -98,7 +100,7 @@ godot --headless --path . -s tests/test_game.gd
 
 ### ❓ 怪一多就變慢
 
-這正是壓力測試想看的。右上角可以把怪量調回 x1，左上角看得到 FPS 和目前怪數。
+這正是壓力測試想看的。右上角可以把怪量調回 x1，也看得到 FPS 和目前怪數。
 
 ### ❓ 成績沒有記下來
 
