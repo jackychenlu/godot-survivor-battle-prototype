@@ -10,8 +10,6 @@
 
 用 Godot 做的<b>倖存者類戰鬥原型</b>，拿來測試手感、效能和特效上限。
 
-<h3><a href="https://jackychenlu.github.io/godot-survivor-battle-prototype/">▶ 線上遊玩</a></h3>
-
 ![粉紅色兔子在草地上自動攻擊，周圍有上百隻怪物，擊倒後掉出綠色經驗](docs/images/play.gif)
 
 </div>
@@ -55,7 +53,6 @@
 
 | 需要 | 用途 |
 | :-- | :-- |
-| 瀏覽器 | 線上遊玩 |
 | Godot 4.7 | 在本機執行或修改 |
 
 ## 在本機執行 🚀
@@ -95,7 +92,7 @@ godot --headless --path . -s tests/test_game.gd
 
 ## 部署 ☁️
 
-推到 `main` 後，GitHub Actions 會自動匯出 Web 版並部署到 GitHub Pages。
+`.github/workflows/deploy-pages.yml` 可以匯出 Web 版並部署到 GitHub Pages。目前這個流程是停用的，推到 `main` 不會部署。
 
 ## 常見問題 🤔
 
